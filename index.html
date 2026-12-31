@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Game Station</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#1b0a3c,#05030f);color:#e8f0ff;font-family:'Segoe UI',Arial,sans-serif;text-align:center;padding:18px}
+h1{font-size:2em;margin:8px 0;color:#00f0ff;text-shadow:0 0 12px #00f0ff,0 0 28px #7a00ff;letter-spacing:2px}
+h2{color:#ff2bd6;text-shadow:0 0 10px #ff2bd6}
+.box{max-width:420px;margin:16px auto;padding:18px;border:2px solid #7a00ff;border-radius:14px;background:rgba(20,10,50,.75);box-shadow:0 0 18px #7a00ff66}
+input,textarea{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:2px solid #00f0ff;background:#0a0620;color:#fff;font-size:1em}
+button{padding:12px 26px;border:0;border-radius:8px;background:linear-gradient(90deg,#00f0ff,#7a00ff);color:#fff;font-weight:bold;font-size:1em;cursor:pointer;margin:6px 3px;box-shadow:0 0 12px #00f0ff88}
+button:disabled{background:#333;color:#888;box-shadow:none;cursor:not-allowed}
+.link{display:block;margin:10px 0;padding:13px;border-radius:8px;color:#fff;text-decoration:none;font-weight:bold}
+.yt{background:#e62117}.ig{background:#c13584}.mp{background:#1a73e8}
+.link.done{opacity:.5}.link.done::after{content:" ✔"}
+canvas{max-width:100%;filter:drop-shadow(0 0 14px #ff2bd6)}
+#result{font-size:1.3em;color:#39ff14;text-shadow:0 0 10px #39ff14;min-height:1.6em;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:.85em}
+th,td{border:1px solid #7a00ff;padding:6px}
+th{color:#00f0ff}
+.small{color:#9fa8d6;font-size:.85em;cursor:pointer;text-decoration:underline}
+#admin .box{max-width:760px;overflow-x:auto}
+</style>
+</head>
+<body>
+<h1>🎮 THE GAME STATION 🎮</h1>
+
+<div id="home">
+ <div class="box">
+  <h2>प्लेयर लॉगिन</h2>
+  <p>अपना मोबाइल नंबर डालो और पाओ एक फ्री स्पिन!</p>
+  <input id="phone" type="tel" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर">
+  <button onclick="start()">शुरू करो</button>
+ </div>
+ <p class="small" onclick="document.getElementById('pinBox').style.display='block'">स्टाफ / एडमिन लॉगिन</p>
+ <div id="pinBox" class="box" style="display:none">
+  <input id="pin" type="password" placeholder="पिन डालो">
+  <button onclick="adminLogin()">लॉगिन</button>
+ </div>
+</div>
+
+<div id="spinPage" style="display:none">
+ <div class="box">
+  <h2>फ्री स्पिन अनलॉक करो</h2>
+  <p>तीनों पर क्लिक करो, फिर स्पिन मिलेगी</p>
+  <a id="l1" class="link yt" target="_blank">यूट्यूब चैनल सब्सक्राइब करो</a>
+  <a id="l2" class="link ig" target="_blank">इंस्टाग्राम फॉलो करो</a>
+  <a id="l3" class="link mp" target="_blank">गूगल मैप पर ज्वाइन करो</a>
+ </div>
+ <canvas id="wheel" width="320" height="320"></canvas><br>
+ <button id="spinBtn" disabled>पहले तीनों लिंक पर क्लिक करो</button>
+ <div id="result"></div>
+ <p id="saved" style="color:#00f0ff"></p>
+</div>
+
+<div id="admin" style="display:none">
+ <div class="box">
+  <h2>एडमिन पैनल</h2>
+  <button onclick="location.reload()">लॉगआउट</button>
+  <h3>वेबसाइट एडिट करो</h3>
+  <textarea id="eP" rows="7" placeholder="हर लाइन में एक इनाम"></textarea>
+  <input id="eY" placeholder="यूट्यूब लिंक">
+  <input id="eI" placeholder="इंस्टाग्राम लिंक">
+  <input id="eM" placeholder="गूगल मैप लिंक">
+  <button onclick="saveCfg()">सेव करो</button>
+ </div>
+ <div class="box">
+  <h3>स्पिन करने वालों की लिस्ट</h3>
+  <input id="search" placeholder="नंबर से खोजो" oninput="loadSpins()">
+  <table><thead><tr><th>नंबर</th><th>इनाम</th><th>समय</th><th>स्थिति</th></tr></thead><tbody id="rows"></tbody></table>
+ </div>
+</div>
+
+<script>
+const firebaseConfig={apiKey:"AIzaSyCfTs2LTeSnncQV9igTSJLzurA4syXRq8M",authDomain:"thegamestation.firebaseapp.com",projectId:"thegamestation"};
+const ADMIN_PIN="2017";
+firebase.initializeApp(firebaseConfig);
+const db=firebase.firestore();
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const colors=["#e62117","#1a73e8","#2e9e4f","#c13584","#f39c12","#8e44ad","#00a8a8","#d35400"];
+let cfg={prizes:["GTA 6 - 30 मिनट","GTA 6 - 15 मिनट","GTA 6 - 10 मिनट","स्टेयरिंग व्हील - 15 मिनट","टीम प्ले (2 प्लेयर) - 15 मिनट","पीसी गेम - 15 मिनट"],yt:"YOUR_YOUTUBE_LINK",ig:"YOUR_INSTAGRAM_LINK",map:"YOUR_MAP_LINK"};
+let phone="",angle=0,clicked={l1:false,l2:false,l3:false};
+
+async function loadCfg(){
+ const d=await db.collection("settings").doc("main").get();
+ if(d.exists)cfg=Object.assign(cfg,d.data());
+}
+function show(id){["home","spinPage","admin"].forEach(x=>$(x).style.display=(x===id?"block":"none"));}
+
+function draw(){
+ const c=$("wheel").getContext("2d"),n=cfg.prizes.length,arc=2*Math.PI/n;
+ c.clearRect(0,0,320,320);
+ for(let i=0;i<n;i++){
+  c.beginPath();c.moveTo(160,160);
+  c.arc(160,160,155,angle+i*arc,angle+(i+1)*arc);
+  c.fillStyle=colors[i%colors.length];c.fill();
+  c.strokeStyle="#0a0620";c.lineWidth=2;c.stroke();
+  c.save();c.translate(160,160);c.rotate(angle+i*arc+arc/2);
+  c.fillStyle="#fff";c.font="bold 11px Arial";c.textAlign="right";
+  c.fillText(cfg.prizes[i],146,4);c.restore();
+ }
+ c.fillStyle="#39ff14";c.beginPath();c.moveTo(148,0);c.lineTo(172,0);c.lineTo(160,24);c.fill();
+}
+
+async function start(){
+ const p=$("phone").value.trim();
+ if(!/^[6-9]\d{9}$/.test(p)){alert("सही 10 अंकों का मोबाइल नंबर डालो");return;}
+ phone=p;
+ await loadCfg();
+ $("l1").href=cfg.yt;$("l2").href=cfg.ig;$("l3").href=cfg.map;
+ show("spinPage");draw();
+ const d=await db.collection("spins").doc(phone).get();
+ if(d.exists){showDone(d.data());}else{unlockCheck();}
+}
+function showDone(x){
+ $("spinBtn").disabled=true;$("spinBtn").textContent="इस नंबर की स्पिन हो चुकी है";
+ $("result").textContent="आपका इनाम: "+x.prize;
+ $("saved").textContent=x.redeemed?"यह इनाम ले लिया गया है":"आपकी स्पिन सेव हो गई है। दुकान पर यह स्क्रीन दिखाओ।";
+}
+function unlockCheck(){
+ if(clicked.l1&&clicked.l2&&clicked.l3){$("spinBtn").disabled=false;$("spinBtn").textContent="स्पिन करो!";}
+}
+["l1","l2","l3"].forEach(id=>{
+ $(id).addEventListener("click",function(){clicked[id]=true;this.classList.add("done");
+  db.collection("spins").doc(phone).get().then(d=>{if(!d.exists)unlockCheck();});});
+});
+
+$("spinBtn").addEventListener("click",async function(){
+ $("spinBtn").disabled=true;
+ const n=cfg.prizes.length,arc=2*Math.PI/n,win=Math.floor(Math.random()*n);
+ const ref=db.collection("spins").doc(phone);
+ try{
+  await db.runTransaction(async t=>{
+   const s=await t.get(ref);
+   if(s.exists)throw new Error("done");
+   t.set(ref,{phone:phone,prize:cfg.prizes[win],time:firebase.firestore.FieldValue.serverTimestamp(),redeemed:false});
+  });
+ }catch(e){alert("इस नंबर की स्पिन हो चुकी है या सेव नहीं हो पाई");start();return;}
+ const startA=angle,desired=-Math.PI/2-(win*arc+arc/2);
+ let diff=(desired-startA)%(2*Math.PI);if(diff<0)diff+=2*Math.PI;
+ const total=2*Math.PI*6+diff,t0=performance.now(),dur=5000;
+ function frame(t){
+  const p=Math.min((t-t0)/dur,1),e=1-Math.pow(1-p,3);
+  angle=startA+total*e;draw();
+  if(p<1)requestAnimationFrame(frame);
+  else{
+   $("result").textContent="🎉 बधाई हो! आपने जीता: "+cfg.prizes[win];
+   $("saved").textContent="✅ आपकी स्पिन सेव हो गई है। दुकान पर यह स्क्रीन दिखाओ।";
+   $("spinBtn").textContent="स्पिन हो चुकी है";
+  }
+ }
+ requestAnimationFrame(frame);
+});
+
+async function adminLogin(){
+ if($("pin").value!==ADMIN_PIN){alert("गलत पिन");return;}
+ await loadCfg();
+ $("eP").value=cfg.prizes.join("\n");$("eY").value=cfg.yt;$("eI").value=cfg.ig;$("eM").value=cfg.map;
+ show("admin");loadSpins();
+}
+async function saveCfg(){
+ const prizes=$("eP").value.split("\n").map(s=>s.trim()).filter(Boolean);
+ if(prizes.length<2){alert("कम से कम 2 इनाम रखो");return;}
+ await db.collection("settings").doc("main").set({prizes:prizes,yt:$("eY").value.trim(),ig:$("eI").value.trim(),map:$("eM").value.trim()});
+ alert("सेव हो गया");
+}
+async function loadSpins(){
+ const q=$("search").value.trim();
+ const s=await db.collection("spins").orderBy("time","desc").get();
+ let h="";
+ s.forEach(d=>{
+  const x=d.data();
+  if(q&&String(x.phone).indexOf(q)<0)return;
+  const t=x.time?x.time.toDate().toLocaleString("hi-IN"):"";
+  h+="<tr><td>"+esc(x.phone)+"</td><td>"+esc(x.prize)+"</td><td>"+t+"</td><td>"+(x.redeemed?"✅ दे दिया":"<button onclick=\"redeem('"+d.id+"')\">दे दिया</button>")+"</td></tr>";
+ });
+ $("rows").innerHTML=h;
+}
+async function redeem(id){
+ await db.collection("spins").doc(id).update({redeemed:true});
+ loadSpins();
+}
+</script>
+</body>
+</html>
